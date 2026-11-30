@@ -1,2 +1,2 @@
-orthanc-api-client>=0.13.1
-orthanc_tools>=0.8.7
+orthanc-api-client>=0.25.3
+orthanc_tools>=0.23.0
