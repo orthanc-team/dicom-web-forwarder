@@ -1,0 +1,4 @@
+orthanc-api-client>=0.25.3
+orthanc_tools>=0.23.0
+cryptography>=42
+requests>=2.31

@@ -1,0 +1,52 @@
+version: "3.8"
+
+services:
+  # the forwarder: authenticates against the destination with a client certificate
+  orthanc:
+    build: ..
+    ports: ["10042:8042"]
+    restart: unless-stopped
+    volumes: ["./certs:/certs:ro"]
+    environment:
+      ORTHANC__AUTHENTICATION_ENABLED: "false"
+      ORTHANC__DICOM_AET: "ORTHANCFORWARDER"
+      # trust the CA that signed the destination's server certificate
+      ORTHANC__HTTPS_CA_CERTIFICATES: "/certs/ca.crt"
+      DESTINATION_URL: "https://orthanc-destination:8042/dicom-web"
+      DESTINATION_CERTIFICATE_FILE: "/certs/client.crt"
+      DESTINATION_CERTIFICATE_KEY_FILE: "/certs/client.key"
+      # the destination is not labelable with a client certificate: this must be ignored (warning only)
+      DESTINATION_LABEL: "MYLABEL"
+      VERBOSE_ENABLED: "true"
+
+  # same, with a password protected private key
+  orthanc-encrypted-key:
+    build: ..
+    ports: ["10044:8042"]
+    restart: unless-stopped
+    volumes: ["./certs:/certs:ro"]
+    environment:
+      ORTHANC__AUTHENTICATION_ENABLED: "false"
+      ORTHANC__DICOM_AET: "FORWARDER2"
+      ORTHANC__HTTPS_CA_CERTIFICATES: "/certs/ca.crt"
+      DESTINATION_URL: "https://orthanc-destination:8042/dicom-web"
+      DESTINATION_CERTIFICATE_FILE: "/certs/client.crt"
+      DESTINATION_CERTIFICATE_KEY_FILE: "/certs/client-encrypted.key"
+      DESTINATION_CERTIFICATE_KEY_PASSWORD: "test-password"
+      VERBOSE_ENABLED: "true"
+
+  # the destination: HTTPS + mandatory client certificate
+  orthanc-destination:
+    image: orthancteam/orthanc:26.11.1
+    ports: ["10043:8042"]
+    restart: unless-stopped
+    volumes: ["./certs:/certs:ro"]
+    environment:
+      ORTHANC__AUTHENTICATION_ENABLED: "false"
+      ORTHANC__DICOM_AET: "DESTINATION"
+      ORTHANC__SSL_ENABLED: "true"
+      ORTHANC__SSL_CERTIFICATE: "/certs/server.pem"
+      ORTHANC__SSL_VERIFY_PEERS: "true"
+      ORTHANC__SSL_TRUSTED_CLIENT_CERTIFICATES: "/certs/ca.crt"
+      ORTHANC__DICOM_WEB__ENABLE: "true"
+      VERBOSE_ENABLED: "true"

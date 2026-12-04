@@ -3,6 +3,20 @@
 -- If it is interrupted, at startup, it will try to resend every instance currently stored in Orthanc.
 -- When a job fails because of a network issue when forwarding, it will retry the job immediately.
 -- it assumes that you have declared a 'destination' entry in the DicomWeb config.
+--
+-- Authentication to the destination can be done with:
+--   - basic auth        (DESTINATION_USER / DESTINATION_PASSWORD)
+--   - an api key        (DESTINATION_API_KEY)
+--   - a client certificate (mutual TLS), alone or combined with one of the above:
+--       DESTINATION_CERTIFICATE_FILE          (PEM, path inside the container)
+--       DESTINATION_CERTIFICATE_KEY_FILE      (PEM, path inside the container)
+--       DESTINATION_CERTIFICATE_KEY_PASSWORD  (optional, if the key is encrypted)
+--     To trust a private CA for the destination's server certificate, use the standard
+--     Orthanc option ORTHANC__HTTPS_CA_CERTIFICATES (HttpsVerifyPeers is true by default).
+--
+-- LIMITATION: the labeling feature relies on direct HTTP calls from lua (/tools/lookup and
+-- /studies/{id}/labels/{label}) and Orthanc's lua HTTP primitives can't present a client certificate.
+-- When a client certificate is configured, labeling is therefore disabled (a warning is logged).
 
 function ForwardInstance(instanceId)
     local payload = {}
@@ -16,6 +30,60 @@ function ForwardInstance(instanceId)
   
 end
   
+function IsSet(value)
+    -- an env var that is not defined is nil, an env var defined as empty is ""
+    return value ~= nil and value ~= ""
+end
+
+function FileIsReadable(path)
+    local f = io.open(path, "r")
+    if f == nil then
+        return false
+    end
+    f:close()
+    return true
+end
+
+function BuildDestinationConfig()
+    -- builds the payload used to declare the 'destination' DicomWeb server in Orthanc
+    local payload = {}
+    payload["Url"] = urlDestination
+
+    if IsSet(apiKey) then
+        -- api key case
+        payload["HttpHeaders"] = {["api-key"] = apiKey}
+    elseif IsSet(userDestination) then
+        -- user/password case
+        payload["Username"] = userDestination
+        payload["Password"] = passwordDestination
+    end
+
+    -- client certificate (mutual TLS), may be combined with the modes above
+    if IsSet(certificateFile) or IsSet(certificateKeyFile) then
+        if not (IsSet(certificateFile) and IsSet(certificateKeyFile)) then
+            error("DESTINATION_CERTIFICATE_FILE and DESTINATION_CERTIFICATE_KEY_FILE must be provided together")
+        end
+        for _, path in ipairs({certificateFile, certificateKeyFile}) do
+            if not FileIsReadable(path) then
+                error("client certificate file not found or not readable: " .. path)
+            end
+        end
+
+        payload["CertificateFile"] = certificateFile
+        payload["CertificateKeyFile"] = certificateKeyFile
+        if IsSet(certificateKeyPassword) then
+            payload["CertificateKeyPassword"] = certificateKeyPassword
+        end
+    end
+
+    return payload
+end
+
+function LabelingEnabled()
+    -- labeling uses lua HTTP calls that can't use a client certificate
+    return IsSet(labelToApply) and not IsSet(certificateFile)
+end
+
   -- method called by Orthanc at startup
 function Initialize()
 
@@ -26,22 +94,18 @@ function Initialize()
     labelToApply = os.getenv("DESTINATION_LABEL")
 
     apiKey = os.getenv("DESTINATION_API_KEY")
-    
-    -- configure the dicomweb destination in Orthanc
-    local payload = {}
-    payload["Url"] = urlDestination
 
-    if apiKey ~= nil then
-        -- api key case
-        local payload2 = {}
-        payload2["api-key"] = apiKey
-        payload["HttpHeaders"] = payload2
-    else
-        -- user/password case
-        payload["Username"] = userDestination
-        payload["Password"] = passwordDestination
+    certificateFile = os.getenv("DESTINATION_CERTIFICATE_FILE")
+    certificateKeyFile = os.getenv("DESTINATION_CERTIFICATE_KEY_FILE")
+    certificateKeyPassword = os.getenv("DESTINATION_CERTIFICATE_KEY_PASSWORD")
+
+    -- configure the dicomweb destination in Orthanc
+    RestApiPut("/dicom-web/servers/destination",  DumpJson(BuildDestinationConfig(), true), false)
+
+    if IsSet(labelToApply) and IsSet(certificateFile) then
+        print("WARNING: DESTINATION_LABEL is ignored because a client certificate is configured " ..
+              "(labeling is not supported with client certificate authentication)")
     end
-    RestApiPut("/dicom-web/servers/destination",  DumpJson(payload, true), false)
 
     -- prepare urlDestination for calls to api
     urlDestination = string.gsub(urlDestination, "/dicom%-web", "")
@@ -64,6 +128,9 @@ userDestination = ""
 passwordDestination = ""
 labelToApply = ""
 apiKey = ""
+certificateFile = ""
+certificateKeyFile = ""
+certificateKeyPassword = ""
 
 labeledStudyInstanceUIDs = {}
 index = 1
@@ -114,7 +181,7 @@ function OnJobSuccess(jobId)
     if instanceId ~= nil then
         print("instanceId " .. instanceId .. " found in kvs")
           
-        if labelToApply ~= "" then
+        if LabelingEnabled() then
             -- get studyInstanceUID (we do it here because the script should work when it starts with an already filled Orthanc)
             local studyInstanceUID = GetStudyInstanceUID(instanceId)
             
@@ -169,11 +236,13 @@ end
 
 function GetRemoteStudyId(studyInstanceUID)
     -- gets the orthanc study id from the destination Orthanc
-    SetHttpCredentials(userDestination, passwordDestination)
+    if IsSet(userDestination) then
+        SetHttpCredentials(userDestination, passwordDestination)
+    end
     SetHttpTimeout(1)
 
     local headers = {}
-    if apiKey ~= nil then
+    if IsSet(apiKey) then
         -- api key case (api-key will take over the user/password if both are provided)
         headers = {["content-type"] = "application/json", ["api-key"] = apiKey}
     else
@@ -187,11 +256,13 @@ end
 
 function ApplyLabel(orthancId, label)
     -- call the API route to apply the label to the study in the distant Orthanc
-    SetHttpCredentials(userDestination, passwordDestination)
+    if IsSet(userDestination) then
+        SetHttpCredentials(userDestination, passwordDestination)
+    end
     SetHttpTimeout(1)
 
     local headers = {}
-    if apiKey ~= nil then
+    if IsSet(apiKey) then
         -- api key case (api-key will take over the user/password if both are provided)
         headers = {["api-key"] = apiKey,}
     else
