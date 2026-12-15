@@ -11,8 +11,6 @@
 --       DESTINATION_CERTIFICATE_FILE          (PEM, path inside the container)
 --       DESTINATION_CERTIFICATE_KEY_FILE      (PEM, path inside the container)
 --       DESTINATION_CERTIFICATE_KEY_PASSWORD  (optional, if the key is encrypted)
---     To trust a private CA for the destination's server certificate, use the standard
---     Orthanc option ORTHANC__HTTPS_CA_CERTIFICATES (HttpsVerifyPeers is true by default).
 --
 -- LIMITATION: the labeling feature relies on direct HTTP calls from lua (/tools/lookup and
 -- /studies/{id}/labels/{label}) and Orthanc's lua HTTP primitives can't present a client certificate.
