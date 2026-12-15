@@ -27,9 +27,14 @@ Just before the deletion of an instance, the script will try to apply a label to
   DESTINATION_USER: "demo"
   DESTINATION_PASSWORD: "demo"
   ```
-  or this (Keycloak setup)
+  or this (Keycloak setup):
   ```
   DESTINATION_API_KEY: "forwarder-api-key"
+  ```
+  or this (client cert auth):
+  ```
+  DESTINATION_CERTIFICATE_FILE: "/cert/client.crt"
+  DESTINATION_CERTIFICATE_KEY_FILE: "/cert/client.key"
   ```
 
   this is also welcome:
@@ -37,7 +42,8 @@ Just before the deletion of an instance, the script will try to apply a label to
   ORTHANC__CONCURRENT_JOBS: 8
   ```
 
-- optional: add this env var to apply a label to the forwarder studies (on the destination Orthanc)
+- optional: add this env var to apply a label to the forwarded studies (on the destination Orthanc)
+  This doesn't work with client cert auth mode!!
   ```
   DESTINATION_LABEL: "MY-HOSPITAL"
   ```
