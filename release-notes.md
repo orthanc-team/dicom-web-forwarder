@@ -1,6 +1,10 @@
 Warning: version number should fit with Orthanc docker image version number!
 (so a new version of the forwarder with the same version as Orthanc should be tagged 22.10.1.x)
 
+v 26.12.0.1
+==========
+- upgraded Orthanc docker image to orthanc-pre-release:2026.12.17
+
 v 26.12.0.0
 ==========
 - added client cert auth mode
